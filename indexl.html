@@ -1,0 +1,1506 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>業務銷售月報儀表板</title>
+    
+    <!-- 1. 引入 Tailwind CSS (樣式) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. 引入 React 與 ReactDOM (核心) -->
+    <script crossorigin src="https://unpkg.com/react@18.2.0/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js"></script>
+    
+    <!-- 3. 引入 Recharts (圖表庫) -->
+    <script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+    <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+    
+    <!-- 4. 引入 Lucide (圖示庫 - 原生版) -->
+    <script src="https://unpkg.com/lucide@0.263.1/dist/umd/lucide.min.js"></script>
+    
+    <!-- 5. 引入 Babel (讓瀏覽器看懂 JSX) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        /* 自定義捲軸樣式 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+        body {
+            font-family: "Microsoft JhengHei", "Heiti TC", sans-serif;
+            overflow-x: hidden;
+            background-color: #f3f4f6;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // --- 0. 環境設定與套件解構 ---
+        const { useState, useMemo, useEffect, useRef } = React;
+        
+        // 從全域變數取得 Recharts 元件
+        const { 
+            BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, 
+            Line, ComposedChart, PieChart, Pie, Cell, LabelList, LineChart
+        } = Recharts;
+        
+        // --- Lucide 圖示轉接器 ---
+        const IconWrapper = ({ name, size = 24, color = "currentColor", className = "" }) => {
+            if (!window.lucide || !window.lucide.icons || !window.lucide.icons[name]) {
+                return null;
+            }
+            const [tag, attrs, children] = window.lucide.icons[name];
+            
+            return (
+                <svg
+                    {...attrs}
+                    width={size}
+                    height={size}
+                    stroke={color}
+                    className={`lucide lucide-${name} ${className}`}
+                >
+                    {children.map(([childTag, childAttrs], index) => 
+                        React.createElement(childTag, { ...childAttrs, key: index })
+                    )}
+                </svg>
+            );
+        };
+
+        const Icons = {
+            LayoutDashboard: (props) => <IconWrapper name="layout-dashboard" {...props} />,
+            Settings: (props) => <IconWrapper name="settings" {...props} />,
+            PieChart: (props) => <IconWrapper name="pie-chart" {...props} />,
+            CheckSquare: (props) => <IconWrapper name="check-square" {...props} />,
+            Square: (props) => <IconWrapper name="square" {...props} />,
+            Link: (props) => <IconWrapper name="link" {...props} />,
+            RefreshCw: (props) => <IconWrapper name="refresh-cw" {...props} />,
+            Database: (props) => <IconWrapper name="database" {...props} />,
+            AlertCircle: (props) => <IconWrapper name="alert-circle" {...props} />,
+            Plus: (props) => <IconWrapper name="plus" {...props} />,
+            Trash2: (props) => <IconWrapper name="trash-2" {...props} />,
+            Clipboard: (props) => <IconWrapper name="clipboard" {...props} />,
+            Edit3: (props) => <IconWrapper name="edit-3" {...props} />,
+            X: (props) => <IconWrapper name="x" {...props} />,
+            Download: (props) => <IconWrapper name="download" {...props} />,
+            Upload: (props) => <IconWrapper name="upload" {...props} />,
+            Save: (props) => <IconWrapper name="save" {...props} />,
+            ArrowUp: (props) => <IconWrapper name="arrow-up" {...props} />,
+            ArrowDown: (props) => <IconWrapper name="arrow-down" {...props} />,
+            Minus: (props) => <IconWrapper name="minus" {...props} />,
+            Tag: (props) => <IconWrapper name="tag" {...props} />,
+            Undo2: (props) => <IconWrapper name="undo-2" {...props} />,
+            Filter: (props) => <IconWrapper name="filter" {...props} />,
+            UserPlus: (props) => <IconWrapper name="user-plus" {...props} />,
+            TrendingUp: (props) => <IconWrapper name="trending-up" {...props} />,
+            AlertTriangle: (props) => <IconWrapper name="alert-triangle" {...props} />
+        };
+
+        // --- 1. MOCK DATA & CONSTANTS ---
+        const DEFAULT_REPS = ['Cindy', 'Heidi', 'Limao', 'Lynn', 'Tammy', 'Ting', 'Vicky', 'Snow'];
+        const BRANDS = ['Bosch', 'Karcher', 'Laica', 'KitchenAid', 'Vornado', 'Electrolux', 'ASKO', 'Brita', '3M', 'Honeywell'];
+        const CUSTOMERS = [
+            { id: 'MOMO-B', name: 'MOMO BOSCH' },
+            { id: 'MOMO-C', name: 'MOMO Cleaning' },
+            { id: 'PCHOME', name: 'PChome 24h' },
+            { id: 'SHOPEE', name: '蝦皮官方旗艦' },
+            { id: 'DEPT', name: '百貨專櫃' },
+            { id: 'OFFLINE', name: '門市/自取' },
+        ];
+
+        const MOCK_PRODUCTS_LIST = [
+            { id: 'SMS8ZCI00X', name: '14人份獨立式沸石洗碗機', price: 64796, category: 'Dishwasher', brand: 'Bosch', important: true },
+            { id: 'SPS4IMW00X', name: '10人份獨立式洗碗機', price: 39919, category: 'Dishwasher', brand: 'Bosch', important: true },
+            { id: 'SC4EP', name: '蒸氣清洗機 SC 4 EasyFix', price: 12800, category: 'Cleaning', brand: 'Karcher', important: false },
+            { id: 'K5', name: '高壓清洗機 K 5', price: 18500, category: 'Cleaning', brand: 'Karcher', important: true },
+            { id: 'BHS3100', name: '無線吸塵器', price: 8900, category: 'Vacuum', brand: 'Bosch', important: false },
+            { id: 'FILTER-01', name: '副廠濾網(小耗材)', price: 450, category: 'Consumable', brand: 'Generic', important: false },
+            { id: 'BAG-02', name: '集塵袋(小耗材)', price: 200, category: 'Consumable', brand: 'Generic', important: false },
+        ];
+
+        // --- Helper Functions ---
+        const createAnnualTargets = (baseValue = 0) => {
+            const targets = {};
+            for (let i = 1; i <= 12; i++) {
+                let multiplier = 1;
+                if ([10, 11, 12].includes(i)) multiplier = 1.5; 
+                if ([4, 5, 6].includes(i)) multiplier = 1.2; 
+                if ([2].includes(i)) multiplier = 0.7; 
+                targets[i] = Math.round(baseValue * multiplier);
+            }
+            return targets;
+        };
+
+        const generateMockData = () => {
+            const data = [];
+            const startDate = new Date(2025, 0, 1); 
+            for (let i = 0; i < 600; i++) {
+                const randomDate = new Date(startDate.getTime() + Math.random() * 364 * 24 * 60 * 60 * 1000); 
+                const rep = DEFAULT_REPS[Math.floor(Math.random() * DEFAULT_REPS.length)];
+                const customer = CUSTOMERS[Math.floor(Math.random() * CUSTOMERS.length)];
+                const product = MOCK_PRODUCTS_LIST[Math.floor(Math.random() * MOCK_PRODUCTS_LIST.length)];
+                const brand = product.brand || BRANDS[Math.floor(Math.random() * BRANDS.length)]; 
+                const qty = Math.floor(Math.random() * 3) + 1;
+                const margin = 0.2 + Math.random() * 0.15; 
+                
+                data.push({
+                    orderId: `2025${10000 + i}`,
+                    date: randomDate.toISOString().split('T')[0],
+                    month: randomDate.getMonth() + 1,
+                    customerId: customer.id,
+                    customerName: customer.name,
+                    rep: rep,
+                    productId: product.id,
+                    productName: product.name,
+                    brand: brand, 
+                    qty: qty,
+                    unitPrice: product.price, 
+                    subtotal: product.price * qty,
+                    cost: Math.round((product.price * qty) * (1 - margin)) 
+                });
+            }
+            return data.sort((a, b) => new Date(a.date) - new Date(b.date));
+        };
+
+        const MOCK_DATA = generateMockData();
+        const CHART_COLORS = ['#5D7052', '#E8A87C', '#41B3A3', '#C38D9E', '#E27D60', '#85DCBA', '#E8A87C', '#5D7052'];
+
+        // --- 2. UI COMPONENTS ---
+
+        const Card = ({ title, children, className = "", headerAction, onClick }) => (
+            <div 
+                onClick={onClick}
+                className={`bg-white rounded-lg shadow-sm p-4 ${className} ${onClick ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`}
+            >
+                <div className="flex justify-between items-center mb-2">
+                    {title && <h3 className="text-gray-500 text-sm font-medium uppercase tracking-wider">{title}</h3>}
+                    {headerAction}
+                </div>
+                {children}
+            </div>
+        );
+
+        const KPICard = ({ title, value, subValue, trend, trendValue, color = "text-gray-900", onClick }) => (
+            <Card className={`flex flex-col justify-between h-32 ${onClick ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}`} onClick={onClick}>
+                <div className="text-gray-500 text-sm font-medium">{title}</div>
+                <div className={`text-3xl font-bold ${color}`}>{value}</div>
+                <div className="flex items-end justify-between">
+                    <div className={`text-sm ${trend === 'up' ? 'text-green-600' : (trend === 'down' ? 'text-red-600' : 'text-gray-500')} flex items-center`}>
+                        {trend === 'up' && <Icons.ArrowUp size={16} className="mr-1"/>}
+                        {trend === 'down' && <Icons.ArrowDown size={16} className="mr-1"/>}
+                        {trendValue}
+                    </div>
+                    <div className="text-gray-400 text-xs">{subValue}</div>
+                </div>
+            </Card>
+        );
+
+        const SparkLine = ({ data, color = "#8884d8" }) => (
+            <div className="h-8 w-24">
+                <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={data}>
+                        <Line type="monotone" dataKey="value" stroke={color} strokeWidth={2} dot={false} />
+                    </LineChart>
+                </ResponsiveContainer>
+            </div>
+        );
+
+        const MonthlyTargetEditor = ({ title, initialData, onSave, onClose }) => {
+            const [targets, setTargets] = useState(initialData || {});
+            const [pasteMode, setPasteMode] = useState(false);
+            const [pasteText, setPasteText] = useState("");
+
+            const handlePaste = () => {
+                const lines = pasteText.trim().split(/\r?\n/);
+                const newTargets = { ...targets };
+                lines.forEach((line, idx) => {
+                    if (idx < 12) {
+                        const cleanNum = parseInt(line.replace(/[^0-9-]/g, '')) || 0;
+                        newTargets[idx + 1] = cleanNum;
+                    }
+                });
+                setTargets(newTargets);
+                setPasteMode(false);
+            };
+
+            return (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                    <div className="bg-white rounded-lg shadow-xl w-full max-w-lg overflow-hidden">
+                        <div className="px-6 py-4 border-b flex justify-between items-center bg-slate-50">
+                            <h3 className="font-bold text-lg text-slate-800">{title} - 12個月目標設定</h3>
+                            <button onClick={onClose}><Icons.X size={20} className="text-slate-400 hover:text-slate-600"/></button>
+                        </div>
+                        <div className="p-6 max-h-[70vh] overflow-y-auto">
+                            {pasteMode ? (
+                                <div className="space-y-4">
+                                    <p className="text-sm text-gray-600">請從 Excel 複製 12 個月份的目標數值 (一整列)，貼上至下方：</p>
+                                    <textarea className="w-full h-64 border rounded p-2 font-mono text-sm bg-slate-50" placeholder={`200000\n250000\n...`} value={pasteText} onChange={(e) => setPasteText(e.target.value)} />
+                                    <div className="flex justify-end space-x-2">
+                                        <button onClick={() => setPasteMode(false)} className="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded">取消</button>
+                                        <button onClick={handlePaste} className="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700">解析並填入</button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div>
+                                    <div className="flex justify-end mb-4">
+                                        <button onClick={() => setPasteMode(true)} className="flex items-center text-sm text-green-700 hover:text-green-800 bg-green-50 px-3 py-1.5 rounded border border-green-200"><Icons.Clipboard size={14} className="mr-1"/> 來自 Excel 貼上</button>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        {Array.from({length: 12}, (_, i) => i + 1).map(m => (
+                                            <div key={m} className="flex items-center">
+                                                <span className="w-12 text-sm font-medium text-slate-500">{m}月</span>
+                                                <div className="relative flex-1">
+                                                    <span className="absolute left-2 top-2 text-gray-400 text-xs">$</span>
+                                                    <input type="number" className="w-full border rounded pl-5 py-1.5 text-sm text-right focus:ring-1 focus:ring-blue-500" value={targets[m] || ''} onChange={(e) => setTargets({...targets, [m]: parseInt(e.target.value) || 0})} />
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                        <div className="px-6 py-4 border-t bg-slate-50 flex justify-end space-x-2">
+                            <button onClick={onClose} className="px-4 py-2 text-slate-600 hover:bg-slate-200 rounded text-sm">取消</button>
+                            <button onClick={() => onSave(targets)} className="px-6 py-2 bg-blue-600 text-white rounded text-sm font-bold hover:bg-blue-700">儲存設定</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- 3. PAGE COMPONENTS ---
+
+        const Sidebar = ({ selectedMonths, toggleMonth, selectedRep, setSelectedRep, availableReps, activeTab, setActiveTab }) => {
+            return (
+                <div className="w-64 bg-slate-800 text-white flex flex-col h-screen fixed left-0 top-0 overflow-y-auto z-10">
+                    <div className="p-6 text-2xl font-bold tracking-wider border-b border-slate-700">SALES<span className="text-orange-500">DASH</span></div>
+                    <div className="p-4">
+                        <div className="text-xs text-slate-400 font-bold mb-3 uppercase">月份選擇 (多選)</div>
+                        <div className="grid grid-cols-4 gap-2">
+                            {Array.from({ length: 12 }, (_, i) => i + 1).map(m => (
+                                <button key={m} onClick={() => toggleMonth(m)} className={`p-2 rounded text-sm font-medium transition-colors ${selectedMonths.includes(m) ? 'bg-orange-500 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}>{m}月</button>
+                            ))}
+                        </div>
+                    </div>
+                    <div className="p-4 border-t border-slate-700">
+                        <div className="text-xs text-slate-400 font-bold mb-3 uppercase">負責業務</div>
+                        <div className="space-y-1">
+                            {availableReps.length > 0 ? availableReps.map(rep => (
+                                <button key={rep} onClick={() => setSelectedRep(rep)} className={`w-full text-left px-4 py-2 rounded flex items-center justify-between ${selectedRep === rep ? 'bg-slate-700 text-white border-l-4 border-orange-500' : 'text-slate-400 hover:text-white hover:bg-slate-700'}`}>
+                                    <span>{rep}</span>
+                                    {selectedRep === rep && <div className="w-2 h-2 rounded-full bg-green-500"></div>}
+                                </button>
+                            )) : <div className="text-slate-500 text-sm px-4">載入中...</div>}
+                        </div>
+                    </div>
+                    <div className="mt-auto border-t border-slate-700">
+                        <nav className="flex flex-col">
+                            <button onClick={() => setActiveTab('dashboard')} className={`flex items-center p-4 hover:bg-slate-700 ${activeTab === 'dashboard' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}><Icons.LayoutDashboard size={20} className="mr-3" /> 總覽報表</button>
+                            <button onClick={() => setActiveTab('analysis')} className={`flex items-center p-4 hover:bg-slate-700 ${activeTab === 'analysis' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}><Icons.PieChart size={20} className="mr-3" /> 進階分析</button>
+                            <button onClick={() => setActiveTab('settings')} className={`flex items-center p-4 hover:bg-slate-700 ${activeTab === 'settings' ? 'bg-slate-700 text-white' : 'text-slate-400'}`}><Icons.Settings size={20} className="mr-3" /> 設定目標與資料</button>
+                        </nav>
+                    </div>
+                </div>
+            );
+        };
+
+        const DashboardContent = ({ 
+            selectedRep, selectedMonths, isApiMode, lastUpdated, 
+            totalSales, totalCost, grossMargin, currentTotalTarget, 
+            annualTrendData, topCustomers, topBrands, 
+            specificProducts, allDetectedProducts, productWhitelist, 
+            monitorBrandFilter, setMonitorBrandFilter, monitorBrands, 
+            trendFocus, resetTrendFocus, handleTrendDrillDown,
+            toggleProductInWhitelist,
+            totalReturns, returnRate,
+            salesGrowth, salesTrend, marginDiff, marginTrend,
+            goToAnalysis
+        }) => {
+            return (
+                <div className="p-8 space-y-6">
+                    <div className="flex justify-between items-end">
+                        <div>
+                            <h1 className="text-3xl font-bold text-slate-800">{selectedMonths.join(', ')}月報表 - <span className="text-blue-900">{selectedRep}</span></h1>
+                            <div className="flex items-center mt-1 space-x-2">
+                                <span className={`px-2 py-0.5 rounded text-xs text-white ${isApiMode ? 'bg-green-500' : 'bg-gray-400'}`}>{isApiMode ? 'Live Data' : 'Mock Data'}</span>
+                                <p className="text-slate-500 text-sm">最後更新: {lastUpdated}</p>
+                            </div>
+                        </div>
+                        <div className="bg-white px-4 py-2 rounded shadow-sm text-sm">目前期間目標: <span className="font-bold text-blue-900">${currentTotalTarget.toLocaleString()}</span></div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+                        <KPICard 
+                            title="期間銷售額" 
+                            value={`$${totalSales.toLocaleString()}`} 
+                            trend={salesTrend} 
+                            trendValue={`${Math.abs(salesGrowth)}%`}
+                            subValue="vs 上期" 
+                            color="text-blue-900" 
+                        />
+                        <KPICard 
+                            title="期間退貨額" 
+                            value={`$${Math.abs(totalReturns).toLocaleString()}`} 
+                            trend={null} 
+                            trendValue=""
+                            subValue={`退貨率 ${returnRate}%`}
+                            color="text-red-600" 
+                            onClick={goToAnalysis}
+                        />
+                        <KPICard 
+                            title="銷售毛利" 
+                            value={`${grossMargin}%`} 
+                            trend={marginTrend} 
+                            trendValue={`${Math.abs(marginDiff)}%`} 
+                            subValue="vs 上期" 
+                            onClick={goToAnalysis}
+                        />
+                        <Card className="flex flex-col justify-center items-center h-32 relative">
+                            <div className="absolute top-2 left-4 text-gray-500 text-sm font-medium">總目標達成率</div>
+                            <div className="h-24 w-full">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <PieChart>
+                                        <Pie data={[{value: totalSales}, {value: Math.max(0, currentTotalTarget - totalSales)}]} cx="50%" cy="50%" innerRadius={25} outerRadius={35} startAngle={90} endAngle={-270} dataKey="value">
+                                            <Cell fill="#5D7052" />
+                                            <Cell fill="#e5e7eb" />
+                                        </Pie>
+                                        <text x="50%" y="50%" dy={5} textAnchor="middle" className="text-sm font-bold fill-slate-700">
+                                            {(currentTotalTarget > 0) ? Math.round(totalSales / currentTotalTarget * 100) : 0}%
+                                        </text>
+                                    </PieChart>
+                                </ResponsiveContainer>
+                            </div>
+                        </Card>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                        
+                        {/* Trend: 7/12 */}
+                        <Card 
+                            title={trendFocus.type === 'ALL' ? "年度業績趨勢 (1-12月)" : `年度趨勢: ${trendFocus.name}`} 
+                            className="lg:col-span-7 h-[400px]"
+                            headerAction={trendFocus.type !== 'ALL' && (
+                                <button onClick={resetTrendFocus} className="text-xs flex items-center text-blue-600 hover:text-blue-800 bg-blue-50 px-2 py-1 rounded">
+                                    <Icons.Undo2 size={12} className="mr-1"/> 回總覽
+                                </button>
+                            )}
+                        >
+                            <div className="h-full pb-6">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <ComposedChart data={annualTrendData} margin={{ top: 20, right: 0, left: 10, bottom: 5 }}>
+                                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                                        <XAxis dataKey="name" tick={{fontSize: 12}} interval={0} />
+                                        <YAxis yAxisId="left" tick={{fontSize: 11}} width={60} tickFormatter={(val) => `${(val/1000).toFixed(0)}k`} />
+                                        <Tooltip contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }} formatter={(value) => `$${value.toLocaleString()}`} />
+                                        <Legend />
+                                        <Bar yAxisId="left" dataKey="sales" name="實際銷售額" radius={[4, 4, 0, 0]} barSize={20}>
+                                            {annualTrendData.map((entry, index) => (
+                                                <Cell key={`cell-${index}`} fill={entry.isActive ? '#E8A87C' : '#5D7052'} />
+                                            ))}
+                                            <LabelList 
+                                                dataKey="sales" 
+                                                position="top" 
+                                                formatter={(val) => val > 0 ? `${(val/1000).toFixed(0)}k` : ''}
+                                                style={{ fontSize: '12px', fill: '#666' }}
+                                            />
+                                        </Bar>
+                                        <Line 
+                                            yAxisId="left" 
+                                            type="step" 
+                                            dataKey="target" 
+                                            stroke="#41B3A3" 
+                                            strokeWidth={3} 
+                                            dot={{ r: 4, fill: "#fff", stroke: "#41B3A3", strokeWidth: 2 }} 
+                                            activeDot={{ r: 6 }} 
+                                            name="月目標" 
+                                        />
+                                    </ComposedChart>
+                                </ResponsiveContainer>
+                            </div>
+                        </Card>
+
+                        {/* Specific Products: 5/12 */}
+                        <Card title="特定商品銷售監控 (依設定選取)" className="lg:col-span-5 flex flex-col h-[400px] overflow-hidden">
+                            <div className="flex items-center mb-4 pb-2 border-b border-gray-100 shrink-0">
+                                <Icons.Filter size={16} className="text-gray-400 mr-2" />
+                                <select 
+                                    value={monitorBrandFilter}
+                                    onChange={(e) => setMonitorBrandFilter(e.target.value)}
+                                    className="bg-white border border-gray-300 text-gray-700 text-xs rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2"
+                                >
+                                    {monitorBrands.map(brand => (
+                                        <option key={brand} value={brand}>{brand === 'ALL' ? '顯示全部品牌' : brand}</option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto overflow-x-hidden">
+                                <table className="w-full text-sm text-left">
+                                    <thead className="bg-slate-800 text-white sticky top-0 z-10">
+                                        <tr>
+                                            <th className="py-2 px-2">品牌/編號</th> 
+                                            <th className="py-2 px-2 text-right">銷量</th>
+                                            <th className="py-2 px-2 text-right">金額</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-200">
+                                        {specificProducts.map((p, idx) => (
+                                            <tr key={p.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                                                <td className="py-2 px-2 align-top">
+                                                    <div className="flex flex-col items-start">
+                                                        <span className="text-[10px] bg-slate-200 text-slate-600 px-1 rounded mb-0.5 font-bold uppercase tracking-wide">{p.brand}</span>
+                                                        <span className="text-xs font-mono text-slate-700">{p.id}</span>
+                                                    </div>
+                                                </td>
+                                                <td className="py-2 px-2 text-right font-mono align-middle">{p.qty}</td>
+                                                <td className="py-2 px-2 text-right font-mono text-slate-800 align-middle">${(p.sales/1000).toFixed(0)}k</td>
+                                            </tr>
+                                        ))}
+                                        {specificProducts.length === 0 && <tr><td colSpan={3} className="text-center py-6 text-slate-400">
+                                            尚未在設定頁選取任何商品，或該品牌無銷售紀錄
+                                        </td></tr>}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </Card>
+
+                        {/* Platform: 6/12 */}
+                        <Card title="平台銷售額排行 (點擊查看趨勢)" className="lg:col-span-6 flex flex-col h-auto">
+                            <div className="w-full">
+                                <table className="w-full text-sm text-left">
+                                    <thead className="bg-slate-100 text-slate-600 sticky top-0 z-10">
+                                        <tr>
+                                            <th className="py-2 px-2 w-8 text-center">#</th>
+                                            <th className="py-2 px-2">平台/趨勢</th>
+                                            <th className="py-2 px-2 text-right whitespace-nowrap">達成率</th>
+                                            <th className="py-2 px-2 text-right whitespace-nowrap">MoM</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {topCustomers.map((c, idx) => (
+                                            <tr key={c.name} className="hover:bg-slate-50 cursor-pointer group" onClick={() => handleTrendDrillDown('PLATFORM', c.name)}>
+                                                <td className="py-2 px-2 text-slate-400 font-mono text-center">{idx + 1}</td>
+                                                <td className="py-2 px-2 font-medium text-slate-700">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="truncate block max-w-[120px] group-hover:text-blue-600 transition-colors">{c.name}</span>
+                                                        <SparkLine data={c.sparkline} color="#5D7052" />
+                                                    </div>
+                                                    <div className="text-xs text-gray-400 font-normal leading-tight">${(c.value / 1000).toFixed(0)}k</div>
+                                                </td>
+                                                <td className="py-2 px-2 text-right">
+                                                     {c.target > 0 ? (
+                                                         <span className={`px-2 py-0.5 rounded text-xs font-bold ${parseInt(c.achievement) >= 100 ? 'bg-green-100 text-green-800' : parseInt(c.achievement) >= 80 ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-800'}`}>{c.achievement}%</span>
+                                                     ) : <span className="text-gray-300 text-xs">-</span>}
+                                                </td>
+                                                <td className="py-2 px-2 text-right">
+                                                    {c.mom !== null ? (
+                                                        <div className={`flex items-center justify-end text-xs font-bold ${parseFloat(c.mom) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                                            {parseFloat(c.mom) >= 0 ? <Icons.ArrowUp size={12} /> : <Icons.ArrowDown size={12} />}
+                                                            {Math.abs(c.mom)}%
+                                                        </div>
+                                                    ) : <span className="text-gray-300 text-xs">-</span>}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </Card>
+
+                        {/* Brands: 6/12 */}
+                        <Card title="品牌達成率排行 (點擊查看趨勢)" className="lg:col-span-6 h-auto flex flex-col">
+                            <div className="w-full"> 
+                                <table className="w-full text-sm text-left">
+                                    <thead className="bg-slate-100 text-slate-600 z-10 sticky top-0">
+                                        <tr>
+                                            <th className="py-2 px-2 w-8 text-center">#</th>
+                                            <th className="py-2 px-2">品牌/趨勢</th>
+                                            <th className="py-2 px-2 text-right whitespace-nowrap">達成率</th>
+                                            <th className="py-2 px-2 text-right whitespace-nowrap">MoM</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {topBrands.map((b, idx) => (
+                                            <tr key={b.name} className="hover:bg-slate-50 cursor-pointer group" onClick={() => handleTrendDrillDown('BRAND', b.name)}>
+                                                <td className="py-2 px-2 text-slate-400 font-mono text-center">{idx + 1}</td>
+                                                <td className="py-2 px-2 font-medium text-slate-700">
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="truncate max-w-[120px] group-hover:text-blue-600 transition-colors">{b.name}</span>
+                                                        <SparkLine data={b.sparkline} color="#E8A87C" />
+                                                    </div>
+                                                    <div className="text-xs text-gray-400 font-normal leading-tight">${(b.value / 1000).toFixed(0)}k</div>
+                                                </td>
+                                                <td className="py-2 px-2 text-right">
+                                                    {b.target > 0 ? (
+                                                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${parseInt(b.achievement) >= 100 ? 'bg-green-100 text-green-800' : parseInt(b.achievement) >= 80 ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-800'}`}>{b.achievement}%</span>
+                                                    ) : <span className="text-gray-300 text-xs">-</span>}
+                                                </td>
+                                                <td className="py-2 px-2 text-right">
+                                                    {b.mom !== null ? (
+                                                        <div className={`flex items-center justify-end text-xs font-bold ${parseFloat(b.mom) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                                            {parseFloat(b.mom) >= 0 ? <Icons.ArrowUp size={12} /> : <Icons.ArrowDown size={12} />}
+                                                            {Math.abs(b.mom)}%
+                                                        </div>
+                                                    ) : <span className="text-gray-300 text-xs">-</span>}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </Card>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- 5. SUB-COMPONENT: ANALYSIS ---
+        const AnalysisContent = ({ stackedData, topBrands, topCustomers, brandReturnStats, brandMarginStats }) => (
+            <div className="p-8 space-y-6">
+                <h1 className="text-2xl font-bold text-slate-800 mb-6">進階交叉分析 & 營運指標</h1>
+
+                {/* 1. Return Rate & Margin Charts (New) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <Card title="各品牌退貨率排行 (Return Rate %)" className="h-[400px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <BarChart 
+                                layout="vertical" 
+                                data={brandReturnStats} 
+                                margin={{ top: 5, right: 30, left: 40, bottom: 5 }}
+                            >
+                                <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} />
+                                <XAxis type="number" tickFormatter={(val) => `${val}%`} />
+                                <YAxis dataKey="name" type="category" width={80} style={{fontSize: '12px'}} />
+                                <Tooltip formatter={(val) => `${val}%`} cursor={{fill: 'transparent'}} />
+                                <Bar dataKey="rate" fill="#EF4444" barSize={20} name="退貨率">
+                                   <LabelList dataKey="rate" position="right" formatter={(val) => `${val}%`} style={{ fontSize: '11px', fill: '#666' }} />
+                                </Bar>
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </Card>
+
+                    <Card title="各品牌毛利率排行 (Gross Margin %)" className="h-[400px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <BarChart 
+                                layout="vertical" 
+                                data={brandMarginStats} 
+                                margin={{ top: 5, right: 30, left: 40, bottom: 5 }}
+                            >
+                                <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} />
+                                <XAxis type="number" tickFormatter={(val) => `${val}%`} />
+                                <YAxis dataKey="name" type="category" width={80} style={{fontSize: '12px'}} />
+                                <Tooltip formatter={(val) => `${val}%`} cursor={{fill: 'transparent'}} />
+                                <Bar dataKey="margin" fill="#10B981" barSize={20} name="毛利率">
+                                   <LabelList dataKey="margin" position="right" formatter={(val) => `${val}%`} style={{ fontSize: '11px', fill: '#666' }} />
+                                </Bar>
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </Card>
+                </div>
+
+                {/* 2. Market Share & Contribution (Converted to Bar Charts) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <Card title="品牌市佔率 (By Sales Total)">
+                        <div className="h-[400px]">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart 
+                                    layout="vertical" 
+                                    data={topBrands} 
+                                    margin={{ top: 5, right: 40, left: 40, bottom: 5 }}
+                                >
+                                     <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} />
+                                     <XAxis type="number" hide />
+                                     <YAxis dataKey="name" type="category" width={80} style={{fontSize: '12px'}} />
+                                     <Tooltip formatter={(val) => `$${val.toLocaleString()}`} />
+                                     <Bar dataKey="value" fill="#3B82F6" barSize={20} radius={[0, 4, 4, 0]}>
+                                        <LabelList 
+                                            dataKey="value" 
+                                            position="right" 
+                                            formatter={(val) => `$${(val/1000).toFixed(0)}k`} 
+                                            style={{ fontSize: '11px', fill: '#666' }}
+                                        />
+                                     </Bar>
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </Card>
+
+                    <Card title="平台貢獻度 (By Sales Total)">
+                        <div className="h-[400px]">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart 
+                                    layout="vertical" 
+                                    data={topCustomers} 
+                                    margin={{ top: 5, right: 40, left: 40, bottom: 5 }}
+                                >
+                                     <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} />
+                                     <XAxis type="number" hide />
+                                     <YAxis dataKey="name" type="category" width={80} style={{fontSize: '12px'}} />
+                                     <Tooltip formatter={(val) => `$${val.toLocaleString()}`} />
+                                     <Bar dataKey="value" fill="#8B5CF6" barSize={20} radius={[0, 4, 4, 0]}>
+                                        <LabelList 
+                                            dataKey="value" 
+                                            position="right" 
+                                            formatter={(val) => `$${(val/1000).toFixed(0)}k`} 
+                                            style={{ fontSize: '11px', fill: '#666' }}
+                                        />
+                                     </Bar>
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </Card>
+                </div>
+
+                <Card title="平台 x 品牌 銷售結構分析 (Stacked)">
+                    <div className="h-[500px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={stackedData} layout="vertical" margin={{top: 20, right: 30, left: 100, bottom: 5}}>
+                                <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                                <XAxis type="number" tickFormatter={(val) => `$${val/1000}k`} />
+                                <YAxis dataKey="name" type="category" width={90} />
+                                <Tooltip formatter={(value) => `$${value.toLocaleString()}`} />
+                                <Legend />
+                                {BRANDS.map((brand, idx) => (
+                                    <Bar key={brand} dataKey={brand} stackId="a" fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+                                ))}
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </div>
+                </Card>
+            </div>
+        );
+
+        // --- 6. SUB-COMPONENT: SETTINGS ---
+        const SettingsContent = ({ 
+            apiUrl, setApiUrl, loading, fetchApiData, 
+            handleExportConfig, handleImportConfig, fileInputRef,
+            settingsActiveRep, availableReps, setSettingsActiveRep,
+            totalTargets, setTotalTargets, platformTargets, brandTargets,
+            openTargetEditor, removeTargetKey, 
+            newPlatformName, setNewPlatformName, masterPlatforms, 
+            newBrandName, setNewBrandName, masterBrands, addTargetKey,
+            allDetectedProducts, productWhitelist, toggleProductInWhitelist,
+            settingsBrandFilter, setSettingsBrandFilter, getTargetSum
+        }) => {
+            return (
+            <div className="p-8 space-y-6 max-w-4xl">
+              <h1 className="text-2xl font-bold text-slate-800 mb-6">報表設定與資料管理</h1>
+
+              {/* 0. API Connection */}
+              <Card title="0. 資料來源串接 (Data Source)" className="border-l-4 border-green-500">
+                <div className="flex space-x-2">
+                    <div className="relative flex-grow">
+                        <LinkIcon className="absolute left-3 top-2.5 text-gray-400" size={16} />
+                        <input 
+                            type="text" 
+                            placeholder="貼上 GAS 網址..." 
+                            value={apiUrl}
+                            onChange={(e) => setApiUrl(e.target.value)}
+                            className="w-full pl-9 p-2 border rounded focus:ring-2 focus:ring-blue-500 outline-none text-sm"
+                        />
+                    </div>
+                    <button onClick={() => fetchApiData(apiUrl)} disabled={loading} className="bg-blue-600 text-white px-4 py-2 rounded text-sm">
+                        {loading ? '讀取中...' : '同步資料'}
+                    </button>
+                </div>
+              </Card>
+
+               {/* NEW: File Management & Persistence */}
+               <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200">
+                    <div className="flex justify-between items-center mb-4">
+                        <h2 className="text-lg font-bold text-slate-800">設定檔管理</h2>
+                        <div className="flex space-x-2">
+                            <input 
+                                type="file" 
+                                ref={fileInputRef}
+                                onChange={handleImportConfig}
+                                accept=".json"
+                                className="hidden" 
+                            />
+                            <button 
+                                onClick={() => fileInputRef.current.click()}
+                                className="flex items-center px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50 text-sm font-medium"
+                            >
+                                <Icons.Upload size={16} className="mr-2"/> 匯入設定檔
+                            </button>
+                            <button 
+                                onClick={handleExportConfig}
+                                className="flex items-center px-4 py-2 bg-slate-800 text-white rounded hover:bg-slate-700 text-sm font-medium"
+                            >
+                                <Icons.Download size={16} className="mr-2"/> 匯出設定檔 (備份)
+                            </button>
+                        </div>
+                    </div>
+                    <div className="bg-green-50 border border-green-200 text-green-800 px-4 py-3 rounded text-sm flex items-center">
+                        <Icons.Save size={16} className="mr-2" /> 
+                        系統已啟用自動儲存功能。您在此頁面的所有變更都會自動儲存在此瀏覽器中。
+                    </div>
+                </div>
+
+              <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200">
+                <div className="flex items-center space-x-4 mb-6">
+                    <span className="text-lg font-bold text-slate-800 bg-blue-50 px-3 py-1 rounded">Step 1: 選擇業務</span>
+                    <div className="flex flex-wrap gap-2">
+                        {availableReps.map(rep => (
+                            <button
+                                key={rep}
+                                onClick={() => setSettingsActiveRep(rep)}
+                                className={`px-4 py-2 rounded font-medium transition-colors ${settingsActiveRep === rep ? 'bg-blue-600 text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                            >
+                                {rep}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                {/* 1. Global Targets */}
+                <div className="mb-8 border-b pb-8">
+                    <h3 className="text-md font-bold text-slate-700 mb-3 flex items-center justify-between">
+                        <span className="flex items-center"><Icons.AlertCircle size={16} className="mr-2 text-blue-500"/> Step 2: 設定 {settingsActiveRep} 的年度/月目標</span>
+                        <button 
+                            onClick={() => openTargetEditor('total', 'total', '年度總目標')}
+                            className="flex items-center text-sm bg-blue-50 text-blue-600 px-3 py-1.5 rounded hover:bg-blue-100"
+                        >
+                            <Icons.Edit3 size={14} className="mr-1"/> 編輯 1-12月目標
+                        </button>
+                    </h3>
+                    <div className="flex items-center bg-slate-50 p-4 rounded text-slate-500">
+                        <div className="grid grid-cols-6 gap-4 w-full">
+                            {Array.from({length:12}, (_, i)=>i+1).map(m => (
+                                <div key={m} className="flex flex-col">
+                                    <span className="text-xs uppercase font-bold">{m}月</span>
+                                    <span className="font-mono text-sm text-slate-800">
+                                        ${(totalTargets[settingsActiveRep]?.[m] || 0).toLocaleString()}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+
+                {/* 2. Platform Targets */}
+                <div className="mb-8 border-b pb-8">
+                    <h3 className="text-md font-bold text-slate-700 mb-3">Step 3: 設定平台目標 (選擇平台 → 加入 → 編輯月份)</h3>
+                    <div className="grid grid-cols-1 gap-3 mb-4">
+                        {Object.entries(platformTargets[settingsActiveRep] || {}).map(([platform, targetObj]) => (
+                            <div key={platform} className="flex items-center justify-between border p-3 rounded bg-blue-50 border-blue-100">
+                                <span className="font-medium text-blue-800">{platform}</span>
+                                <div className="flex items-center space-x-4">
+                                    <div className="text-xs text-right text-gray-500">
+                                        年總: ${getTargetSum(targetObj, [1,2,3,4,5,6,7,8,9,10,11,12]).toLocaleString()}
+                                    </div>
+                                    <button onClick={() => openTargetEditor('platform', platform, platform)} className="text-blue-500 hover:text-blue-700 flex items-center text-sm"><Icons.Edit3 size={14} className="mr-1"/> 設定月份</button>
+                                    <button onClick={() => removeTargetKey('platform', platform)} className="text-red-400 hover:text-red-600"><Icons.Trash2 size={16} /></button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="flex space-x-2 items-center bg-gray-50 p-3 rounded">
+                        <select value={newPlatformName} onChange={(e) => setNewPlatformName(e.target.value)} className="border rounded p-2 text-sm w-full max-w-xs">
+                            <option value="">-- 新增平台 --</option>
+                            {masterPlatforms.map(p => <option key={p} value={p}>{p}</option>)}
+                        </select>
+                        <button onClick={() => addTargetKey('platform')} className="bg-green-600 text-white px-3 py-2 rounded text-sm flex items-center hover:bg-green-700"><Icons.Plus size={16}/> 加入</button>
+                    </div>
+                </div>
+
+                {/* 3. Brand Targets */}
+                <div>
+                    <h3 className="text-md font-bold text-slate-700 mb-3">Step 4: 設定品牌目標 (選擇品牌 → 加入 → 編輯月份)</h3>
+                    <div className="grid grid-cols-1 gap-3 mb-4">
+                        {Object.entries(brandTargets[settingsActiveRep] || {}).map(([brand, targetObj]) => (
+                            <div key={brand} className="flex items-center justify-between border p-3 rounded bg-orange-50 border-orange-100">
+                                <span className="font-medium text-orange-800">{brand}</span>
+                                <div className="flex items-center space-x-4">
+                                    <div className="text-xs text-right text-gray-500">
+                                        年總: ${getTargetSum(targetObj, [1,2,3,4,5,6,7,8,9,10,11,12]).toLocaleString()}
+                                    </div>
+                                    <button onClick={() => openTargetEditor('brand', brand, brand)} className="text-orange-500 hover:text-orange-700 flex items-center text-sm"><Icons.Edit3 size={14} className="mr-1"/> 設定月份</button>
+                                    <button onClick={() => removeTargetKey('brand', brand)} className="text-red-400 hover:text-red-600"><Icons.Trash2 size={16} /></button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="flex space-x-2 items-center bg-gray-50 p-3 rounded">
+                        <select value={newBrandName} onChange={(e) => setNewBrandName(e.target.value)} className="border rounded p-2 text-sm w-full max-w-xs">
+                            <option value="">-- 新增品牌 --</option>
+                            {masterBrands.map(b => <option key={b} value={b}>{b}</option>)}
+                        </select>
+                        <button onClick={() => addTargetKey('brand')} className="bg-green-600 text-white px-3 py-2 rounded text-sm flex items-center hover:bg-green-700"><Icons.Plus size={16}/> 加入</button>
+                    </div>
+                </div>
+            </div>
+
+            <Card title="5. 重點關注商品篩選">
+                <div className="flex flex-col space-y-4">
+                    <div className="flex flex-wrap gap-2 pb-2 border-b border-gray-100">
+                        <span className="text-xs font-bold text-gray-400 self-center mr-2 uppercase">品牌快篩:</span>
+                        {['ALL', ...Array.from(new Set(allDetectedProducts.map(p => p.brand).filter(Boolean))).sort()].map(brand => (
+                            <button key={brand} onClick={() => setSettingsBrandFilter(brand)} className={`px-3 py-1 text-xs rounded-full border transition-colors ${settingsBrandFilter === brand ? 'bg-slate-700 text-white border-slate-700' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'}`}>{brand}</button>
+                        ))}
+                    </div>
+                    <div className="space-y-2 max-h-[400px] overflow-y-auto border rounded p-2">
+                        <div className="grid grid-cols-12 gap-2 px-2 py-2 bg-slate-100 font-bold text-sm text-slate-600 sticky top-0">
+                            <div className="col-span-1 text-center">選取</div>
+                            <div className="col-span-2">品牌</div>
+                            <div className="col-span-3">產品編號</div>
+                            <div className="col-span-4">商品名稱</div>
+                            <div className="col-span-2 text-right">一般售價</div>
+                        </div>
+                        {allDetectedProducts
+                            .filter(p => settingsBrandFilter === 'ALL' || p.brand === settingsBrandFilter)
+                            .map(p => (
+                            <div key={p.id} 
+                                className={`grid grid-cols-12 gap-2 px-2 py-3 items-center hover:bg-slate-50 border-b border-slate-100 ${productWhitelist.includes(p.id) ? 'bg-blue-50' : ''}`}
+                                onClick={() => toggleProductInWhitelist(p.id)}
+                            >
+                                <div className="col-span-1 flex justify-center">
+                                    {productWhitelist.includes(p.id) 
+                                        ? <Icons.CheckSquare className="text-blue-600 cursor-pointer" size={20} /> 
+                                        : <Icons.Square className="text-gray-300 cursor-pointer" size={20} />
+                                    }
+                                </div>
+                                <div className="col-span-2 text-sm text-gray-600 truncate" title={p.brand}>{p.brand}</div>
+                                <div className="col-span-3 text-xs font-mono text-gray-500 truncate" title={p.id}>{p.id}</div>
+                                <div className="col-span-4 text-sm font-medium text-gray-700 truncate" title={p.name}>{p.name}</div>
+                                <div className="col-span-2 text-right text-sm font-mono text-gray-600">${(p.price || 0).toLocaleString()}</div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </Card>
+        </div>
+    );
+};
+
+// --- 7. MAIN COMPONENT (Entry Point) ---
+// Main component
+function SalesDashboard() {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [selectedRep, setSelectedRep] = useState('Heidi');
+  const [selectedMonths, setSelectedMonths] = useState([6]); 
+  
+  // Data & Filter State
+  const [apiUrl, setApiUrl] = useState(''); 
+  const [rawData, setRawData] = useState(MOCK_DATA);
+  const [productMasterList, setProductMasterList] = useState([]); 
+  const [loading, setLoading] = useState(false);
+  const [isApiMode, setIsApiMode] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState('Mock Data');
+  const [monitorBrandFilter, setMonitorBrandFilter] = useState('ALL');
+  const [settingsBrandFilter, setSettingsBrandFilter] = useState('ALL');
+
+  // Settings State - 12 Months Targets
+  const [settingsActiveRep, setSettingsActiveRep] = useState('Heidi'); 
+  const [totalTargets, setTotalTargets] = useState({
+    'Cindy': createAnnualTargets(200000), 
+    'Heidi': createAnnualTargets(250000), 
+  });
+  const [platformTargets, setPlatformTargets] = useState({
+    'Heidi': { 'MOMO BOSCH': createAnnualTargets(80000), 'PChome 24h': createAnnualTargets(30000) }
+  });
+  const [brandTargets, setBrandTargets] = useState({
+    'Heidi': { 'Bosch': createAnnualTargets(100000), 'Karcher': createAnnualTargets(50000) }
+  });
+  const [productWhitelist, setProductWhitelist] = useState(
+    MOCK_PRODUCTS_LIST.filter(p => p.important).map(p => p.id)
+  );
+  
+  const [trendFocus, setTrendFocus] = useState({ type: 'ALL', name: '年度業績趨勢 (1-12月)' });
+  
+  // Settings UI State
+  const [newPlatformName, setNewPlatformName] = useState('');
+  const [newBrandName, setNewBrandName] = useState('');
+  const [editingTarget, setEditingTarget] = useState(null);
+  const fileInputRef = useRef(null);
+
+  // --- PERSISTENCE ---
+  useEffect(() => {
+      const savedConfig = localStorage.getItem('sales_dashboard_config');
+      if (savedConfig) {
+          try {
+              const parsed = JSON.parse(savedConfig);
+              if (parsed.apiUrl) setApiUrl(parsed.apiUrl);
+              if (parsed.totalTargets) {
+                 const migrated = { ...parsed.totalTargets };
+                 Object.keys(migrated).forEach(key => {
+                     if (typeof migrated[key] === 'number') migrated[key] = createAnnualTargets(migrated[key]);
+                 });
+                 setTotalTargets(migrated);
+              }
+              if (parsed.platformTargets) setPlatformTargets(parsed.platformTargets);
+              if (parsed.brandTargets) setBrandTargets(parsed.brandTargets);
+              if (parsed.productWhitelist) setProductWhitelist(parsed.productWhitelist);
+          } catch (e) { console.error("Config load failed", e); }
+      }
+  }, []);
+
+  useEffect(() => {
+      const configToSave = { apiUrl, totalTargets, platformTargets, brandTargets, productWhitelist, updatedAt: new Date().toISOString() };
+      localStorage.setItem('sales_dashboard_config', JSON.stringify(configToSave));
+  }, [apiUrl, totalTargets, platformTargets, brandTargets, productWhitelist]);
+
+  // --- HANDLERS ---
+  const handleExportConfig = () => {
+      const configToSave = { apiUrl, totalTargets, platformTargets, brandTargets, productWhitelist, exportDate: new Date().toISOString() };
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(configToSave, null, 2));
+      const a = document.createElement('a');
+      a.href = dataStr;
+      a.download = `銷售報表設定_${new Date().toISOString().slice(0,10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+  };
+
+  const handleImportConfig = (event) => {
+      const fileReader = new FileReader();
+      const file = event.target.files[0];
+      if (!file) return;
+      fileReader.readAsText(file, "UTF-8");
+      fileReader.onload = e => {
+          try {
+              const parsed = JSON.parse(e.target.result);
+              if (parsed.totalTargets) {
+                  setTotalTargets(parsed.totalTargets);
+                  setPlatformTargets(parsed.platformTargets || {});
+                  setBrandTargets(parsed.brandTargets || {});
+                  setProductWhitelist(parsed.productWhitelist || []);
+                  alert("設定檔匯入成功！");
+              }
+          } catch (err) { alert("匯入失敗"); }
+      };
+      event.target.value = null; 
+  };
+
+  const fetchApiData = async (url) => {
+    if (!url) return;
+    setLoading(true);
+    try {
+        // 1. Fetch Master Data (Cost/Price info) - url without query params
+        const baseUrl = url.split('?')[0];
+        const masterRes = await fetch(baseUrl);
+        const masterJson = await masterRes.json();
+        
+        let costMap = new Map();
+        if (masterJson && masterJson.items) {
+            setProductMasterList(masterJson.items);
+            // Build Map: ID -> Cost
+            masterJson.items.forEach(item => {
+                // Item structure from GAS: { id, cost, price, ... }
+                if(item.id) costMap.set(String(item.id).trim(), { cost: item.cost, price: item.price });
+            });
+        }
+
+        // 2. Fetch Sales Data
+        const salesUrl = url.includes('?') ? `${url}&type=sales` : `${url}?type=sales`;
+        const salesRes = await fetch(salesUrl);
+        const salesJson = await salesRes.json();
+        
+        if (Array.isArray(salesJson)) {
+            const processed = salesJson.map(row => {
+                let cleanRep = row.rep || '';
+                cleanRep = cleanRep.replace(/退/g, '').trim();
+                
+                const salesAmt = Number(row.subtotal) || 0;
+                const qty = Number(row.qty) || 0;
+                const productId = String(row.productId || "").trim();
+
+                // COST LOOKUP LOGIC
+                let unitCost = 0;
+                // 1. Try looking up in Master Data (from Price Sheet)
+                if (costMap.has(productId)) {
+                    unitCost = Number(costMap.get(productId).cost) || 0;
+                }
+                // 2. If not in Master, try row data (if GAS provided it)
+                if (unitCost === 0 && row.cost) {
+                    unitCost = Number(row.cost);
+                }
+                
+                // Calculate Total Cost for this transaction
+                // If unitCost found: qty * unitCost
+                // If not found: fallback to 70% of sales
+                let totalRowCost = 0;
+                if (unitCost > 0) {
+                    totalRowCost = qty * unitCost;
+                } else {
+                    totalRowCost = salesAmt * 0.7; 
+                }
+
+                return {
+                    ...row,
+                    rep: cleanRep,
+                    subtotal: salesAmt,
+                    qty: qty,
+                    date: row.date ? new Date(row.date).toISOString().split('T')[0] : '',
+                    month: row.date ? new Date(row.date).getMonth() + 1 : 0,
+                    cost: totalRowCost,
+                    // Also store unit price from master if available for display consistency
+                    unitPrice: costMap.has(productId) ? costMap.get(productId).price : (row.unitPrice || 0)
+                };
+            }).sort((a, b) => new Date(a.date) - new Date(b.date));
+
+            setRawData(processed);
+            setIsApiMode(true);
+            setLastUpdated(new Date().toLocaleString());
+            alert("資料同步成功！已成功關聯成本與售價資料。");
+        }
+    } catch (error) {
+        console.error("Fetch error:", error);
+        alert("資料讀取失敗，請檢查網址");
+    } finally {
+        setLoading(false);
+    }
+  };
+
+  // --- CALCULATION ---
+  // Updated logic to sort by price (high to low)
+  const allDetectedProducts = useMemo(() => {
+      const productMap = new Map();
+      
+      // 1. Load from Master List (Priority) or Mock
+      const sourceList = productMasterList.length > 0 ? productMasterList : MOCK_PRODUCTS_LIST;
+      
+      sourceList.forEach(p => {
+          if (!p.id) return;
+          const strId = String(p.id).trim();
+          productMap.set(strId, { 
+              id: strId,
+              name: p.name,
+              brand: p.brand,
+              price: p.price, // Standard Price
+              category: p.category || 'Unknown'
+          });
+      });
+
+      // 2. Merge from Sales Data (Fallback for missing items)
+      rawData.forEach(row => {
+          if (row.productId) {
+              const strId = String(row.productId).trim();
+              if (!productMap.has(strId)) {
+                  productMap.set(strId, { 
+                      id: strId, 
+                      name: row.productName, 
+                      category: 'Unknown', 
+                      price: 0, 
+                      brand: row.brand || 'Other' 
+                  });
+              }
+          }
+      });
+
+      // Sort by Standard Price (High -> Low)
+      return Array.from(productMap.values()).sort((a, b) => (b.price || 0) - (a.price || 0));
+  }, [rawData, productMasterList]);
+
+  const masterPlatforms = useMemo(() => {
+      const fromConst = CUSTOMERS.map(c => c.name);
+      const fromData = Array.from(new Set(rawData.map(r => r.customerName)));
+      return Array.from(new Set([...fromConst, ...fromData])).sort();
+  }, [rawData]);
+
+  const masterBrands = useMemo(() => {
+      const fromConst = BRANDS;
+      const fromData = Array.from(new Set(allDetectedProducts.map(p => p.brand).filter(Boolean)));
+      return Array.from(new Set([...fromConst, ...fromData])).sort();
+  }, [allDetectedProducts]);
+
+  const availableReps = useMemo(() => {
+    const reps = new Set([...DEFAULT_REPS, ...rawData.map(r => r.rep).filter(Boolean)]);
+    return Array.from(reps).sort(); 
+  }, [rawData]);
+
+  const filteredData = useMemo(() => {
+    return rawData.filter(row => {
+      const matchRep = selectedRep === 'ALL' || row.rep === selectedRep;
+      const matchMonth = selectedMonths.includes(row.month);
+      return matchRep && matchMonth;
+    });
+  }, [selectedRep, selectedMonths, rawData]);
+
+  const getTargetSum = (targetObj, months) => {
+      if (!targetObj || typeof targetObj !== 'object') return 0; 
+      return months.reduce((acc, m) => acc + (targetObj[m] || 0), 0);
+  };
+
+  const totalSales = filteredData.reduce((acc, curr) => acc + curr.subtotal, 0);
+  const totalCost = filteredData.reduce((acc, curr) => acc + curr.cost, 0);
+  
+  // Calculate RETURNS (Sum of negative subtotals)
+  const totalReturns = filteredData.reduce((acc, curr) => {
+      return curr.subtotal < 0 ? acc + curr.subtotal : acc;
+  }, 0);
+
+  // Calculate Return Rate
+  const grossSales = totalSales + Math.abs(totalReturns);
+  const returnRate = grossSales > 0 ? ((Math.abs(totalReturns) / grossSales) * 100).toFixed(2) : "0.00";
+
+  const grossMargin = totalSales > 0 ? ((totalSales - totalCost) / totalSales * 100).toFixed(1) : 0;
+  const currentTotalTarget = getTargetSum(totalTargets[selectedRep], selectedMonths);
+
+  const annualTrendData = useMemo(() => {
+    let repData = selectedRep === 'ALL' ? rawData : rawData.filter(r => r.rep === selectedRep);
+    if (trendFocus.type === 'PLATFORM') repData = repData.filter(r => r.customerName === trendFocus.name);
+    else if (trendFocus.type === 'BRAND') repData = repData.filter(r => r.brand === trendFocus.name);
+
+    const monthlyStats = Array(13).fill(0);
+    repData.forEach(r => {
+        if (r.month >= 1 && r.month <= 12) monthlyStats[r.month] += r.subtotal;
+    });
+
+    const data = [];
+    for (let m = 1; m <= 12; m++) {
+        const isActive = selectedMonths.includes(m);
+        const sales = monthlyStats[m];
+        let target = 0;
+        if (trendFocus.type === 'ALL') target = totalTargets[selectedRep]?.[m] || 0;
+        else if (trendFocus.type === 'PLATFORM') target = platformTargets[selectedRep]?.[trendFocus.name]?.[m] || 0;
+        else if (trendFocus.type === 'BRAND') target = brandTargets[selectedRep]?.[trendFocus.name]?.[m] || 0;
+
+        data.push({ name: `${m}月`, sales, target, isActive });
+    }
+    return data;
+  }, [rawData, selectedRep, selectedMonths, totalTargets, platformTargets, brandTargets, trendFocus]);
+
+  const stackedData = useMemo(() => {
+    const platformGroups = {};
+    filteredData.forEach(row => {
+        if(!platformGroups[row.customerName]) platformGroups[row.customerName] = { name: row.customerName, total: 0 };
+        if(!platformGroups[row.customerName][row.brand]) platformGroups[row.customerName][row.brand] = 0;
+        platformGroups[row.customerName][row.brand] += row.subtotal;
+        platformGroups[row.customerName].total += row.subtotal;
+    });
+    return Object.values(platformGroups).sort((a,b) => b.total - a.total).slice(0, 8);
+  }, [filteredData]);
+
+  // Calculate Month-over-Month (MoM) Growth
+  const getPrevPeriodData = () => {
+      // Simple logic: If selected month is [6], previous is [5]
+      // If multi-select, shift all by -1
+      const prevMonths = selectedMonths.map(m => {
+          const prev = m - 1;
+          return prev === 0 ? 12 : prev; // Handle Jan -> Dec (rough approximation)
+      });
+
+      const prevData = rawData.filter(row => {
+          const matchRep = selectedRep === 'ALL' || row.rep === selectedRep;
+          const matchMonth = prevMonths.includes(row.month);
+          return matchRep && matchMonth;
+      });
+
+      const prevSales = prevData.reduce((acc, curr) => acc + curr.subtotal, 0);
+      const prevCost = prevData.reduce((acc, curr) => acc + curr.cost, 0);
+      const prevMargin = prevSales > 0 ? ((prevSales - prevCost) / prevSales * 100) : 0;
+
+      return { prevSales, prevMargin };
+  };
+
+  const { prevSales, prevMargin } = useMemo(getPrevPeriodData, [rawData, selectedMonths, selectedRep]);
+
+  const salesGrowth = prevSales > 0 ? ((totalSales - prevSales) / prevSales * 100).toFixed(1) : "0.0";
+  const salesTrend = parseFloat(salesGrowth) >= 0 ? 'up' : 'down';
+
+  const marginDiff = (parseFloat(grossMargin) - prevMargin).toFixed(1);
+  const marginTrend = parseFloat(marginDiff) >= 0 ? 'up' : 'down';
+
+  // CALCULATE BRAND STATS FOR ANALYSIS (Return Rate & Margin)
+  const { brandReturnStats, brandMarginStats } = useMemo(() => {
+      const stats = {};
+      // Filter by Rep (Selected Rep or All)
+      const repData = selectedRep === 'ALL' ? rawData : rawData.filter(r => r.rep === selectedRep);
+      // Filter by Month
+      const periodData = repData.filter(r => selectedMonths.includes(r.month));
+
+      periodData.forEach(r => {
+          if (!stats[r.brand]) stats[r.brand] = { sales: 0, returns: 0, cost: 0 };
+          if (r.subtotal > 0) {
+              stats[r.brand].sales += r.subtotal;
+              stats[r.brand].cost += r.cost;
+          } else {
+              stats[r.brand].returns += Math.abs(r.subtotal);
+              // For returns, cost should also be reversed ideally, but simplified here.
+              // Gross Margin usually calculated on Net Sales.
+              // Let's stick to standard: Margin = (Net Sales - Cost) / Net Sales
+              stats[r.brand].sales += r.subtotal; // subtotal is negative
+              stats[r.brand].cost += r.cost; // cost is negative (refunded cost) if handled correctly in fetch
+          }
+      });
+
+      const returnsArr = [];
+      const marginArr = [];
+
+      Object.keys(stats).forEach(brand => {
+          const s = stats[brand];
+          // Return Rate = Returns / (Net Sales + Returns) aka Gross Sales
+          const grossSales = s.sales + (s.returns * 2); // Wait, s.sales already includes minus returns? 
+          // Let's use cleaner logic: 
+          // s.sales is Net Sales. 
+          // s.returns is absolute value of returns.
+          // Gross Sales = Net Sales + s.returns.
+          // Return Rate = s.returns / Gross Sales.
+          const realGrossSales = s.sales + s.returns; // If s.sales = 90 (100 - 10), returns = 10. Gross = 100.
+          
+          const rate = realGrossSales > 0 ? (s.returns / realGrossSales * 100).toFixed(1) : 0;
+          const margin = s.sales > 0 ? ((s.sales - s.cost) / s.sales * 100).toFixed(1) : 0;
+
+          if (realGrossSales > 0) { // Only show active brands
+              returnsArr.push({ name: brand, rate: parseFloat(rate) });
+              marginArr.push({ name: brand, margin: parseFloat(margin) });
+          }
+      });
+
+      return {
+          brandReturnStats: returnsArr.sort((a, b) => b.rate - a.rate).slice(0, 10), // Top 10 Returns
+          brandMarginStats: marginArr.sort((a, b) => b.margin - a.margin).slice(0, 10) // Top 10 Margin
+      };
+  }, [rawData, selectedRep, selectedMonths]);
+
+
+  const topCustomers = useMemo(() => {
+    const currentStats = {};
+    const trendStats = {}; 
+    const repData = selectedRep === 'ALL' ? rawData : rawData.filter(r => r.rep === selectedRep);
+
+    // Calculate Previous Period for MoM
+    const prevMonths = selectedMonths.map(m => m === 1 ? 0 : m - 1).filter(m => m > 0);
+    const prevStats = {}; // Store previous sales
+
+    repData.forEach(r => {
+        // Current Period
+        if (selectedMonths.includes(r.month)) {
+            if (!currentStats[r.customerName]) currentStats[r.customerName] = 0;
+            currentStats[r.customerName] += r.subtotal;
+        }
+        // Previous Period
+        if (prevMonths.includes(r.month)) {
+             if (!prevStats[r.customerName]) prevStats[r.customerName] = 0;
+             prevStats[r.customerName] += r.subtotal;
+        }
+
+        // Trend
+        if (!trendStats[r.customerName]) trendStats[r.customerName] = Array(12).fill(0);
+        if (r.month >= 1 && r.month <= 12) trendStats[r.customerName][r.month - 1] += r.subtotal;
+    });
+
+    return Object.entries(currentStats).map(([name, value]) => {
+          const tObj = platformTargets[selectedRep]?.[name];
+          const target = getTargetSum(tObj, selectedMonths);
+          const sparklineData = trendStats[name].map((v, i) => ({ month: i+1, value: v }));
+          
+          // MoM Calc
+          const prevValue = prevStats[name] || 0;
+          const mom = prevValue > 0 ? ((value - prevValue) / prevValue * 100).toFixed(1) : null;
+
+          return { 
+              name, value, target, 
+              achievement: target > 0 ? (value / target * 100).toFixed(0) : null,
+              mom: mom !== null ? mom : null,
+              sparkline: sparklineData
+          };
+      }).sort((b, a) => a.value - b.value); // Full list
+  }, [rawData, platformTargets, selectedRep, selectedMonths]);
+
+  const topBrands = useMemo(() => {
+    const currentStats = {};
+    const trendStats = {}; 
+    const repData = selectedRep === 'ALL' ? rawData : rawData.filter(r => r.rep === selectedRep);
+    
+    // Calculate Previous Period for MoM
+    const prevMonths = selectedMonths.map(m => m === 1 ? 0 : m - 1).filter(m => m > 0);
+    const prevStats = {}; 
+
+    repData.forEach(r => {
+        // Current
+        if (selectedMonths.includes(r.month)) {
+            if (!currentStats[r.brand]) currentStats[r.brand] = 0;
+            currentStats[r.brand] += r.subtotal;
+        }
+        // Previous
+        if (prevMonths.includes(r.month)) {
+            if (!prevStats[r.brand]) prevStats[r.brand] = 0;
+            prevStats[r.brand] += r.subtotal;
+        }
+        // Trend
+        if (!trendStats[r.brand]) trendStats[r.brand] = Array(12).fill(0);
+        if (r.month >= 1 && r.month <= 12) trendStats[r.brand][r.month - 1] += r.subtotal;
+    });
+
+    return Object.entries(currentStats).map(([name, value]) => {
+          const tObj = brandTargets[selectedRep]?.[name];
+          const target = getTargetSum(tObj, selectedMonths);
+          const sparklineData = trendStats[name].map((v, i) => ({ month: i+1, value: v }));
+          
+          // MoM Calc
+          const prevValue = prevStats[name] || 0;
+          const mom = prevValue > 0 ? ((value - prevValue) / prevValue * 100).toFixed(1) : null;
+
+          return { 
+              name, value, target, 
+              achievement: target > 0 ? (value / target * 100).toFixed(0) : null,
+              mom: mom !== null ? mom : null,
+              sparkline: sparklineData
+          };
+      }).sort((b, a) => a.value - b.value);
+  }, [rawData, brandTargets, selectedRep, selectedMonths]);
+
+  // 2. Calculate Monitor Brands (Dynamic dropdown list)
+  const whitelistedSales = useMemo(() => {
+      return filteredData.filter(r => productWhitelist.includes(r.productId));
+  }, [filteredData, productWhitelist]);
+
+  const monitorBrands = useMemo(() => {
+      const brands = new Set(whitelistedSales.map(r => r.brand).filter(Boolean));
+      return ['ALL', ...Array.from(brands).sort()];
+  }, [whitelistedSales]);
+
+  const specificProducts = useMemo(() => {
+    const agg = {};
+    // Use whitelistedSales which is already filtered by whitelist + rep + month
+    whitelistedSales.forEach(row => {
+      if (monitorBrandFilter !== 'ALL' && row.brand !== monitorBrandFilter) return;
+      if (!agg[row.productId]) agg[row.productId] = { id: row.productId, name: row.productName, brand: row.brand, qty: 0, sales: 0 };
+      agg[row.productId].qty += row.qty;
+      agg[row.productId].sales += row.subtotal;
+    });
+    return Object.values(agg).sort((a, b) => b.sales - a.sales);
+  }, [whitelistedSales, monitorBrandFilter]);
+
+  // Handlers
+  const toggleMonth = (m) => {
+    if (selectedMonths.includes(m)) {
+      if (selectedMonths.length > 1) setSelectedMonths(selectedMonths.filter(x => x !== m));
+    } else {
+      setSelectedMonths([...selectedMonths, m].sort((a, b) => a - b));
+    }
+  };
+
+  const toggleProductInWhitelist = (id) => {
+    if (productWhitelist.includes(id)) {
+        setProductWhitelist(productWhitelist.filter(x => x !== id));
+    } else {
+        setProductWhitelist([...productWhitelist, id]);
+    }
+  };
+
+  const openTargetEditor = (type, key, title) => {
+      let initial = {};
+      if (type === 'total') initial = totalTargets[settingsActiveRep];
+      if (type === 'platform') initial = platformTargets[settingsActiveRep]?.[key];
+      if (type === 'brand') initial = brandTargets[settingsActiveRep]?.[key];
+      if (typeof initial !== 'object' || initial === null) initial = {}; 
+      setEditingTarget({ type, key, title, initialData: initial });
+  };
+
+  const saveTarget = (newTargets) => {
+      if (!editingTarget) return;
+      const { type, key } = editingTarget;
+      if (type === 'total') {
+          setTotalTargets(prev => ({ ...prev, [settingsActiveRep]: newTargets }));
+      } else if (type === 'platform') {
+          setPlatformTargets(prev => ({ ...prev, [settingsActiveRep]: { ...prev[settingsActiveRep], [key]: newTargets } }));
+      } else if (type === 'brand') {
+          setBrandTargets(prev => ({ ...prev, [settingsActiveRep]: { ...prev[settingsActiveRep], [key]: newTargets } }));
+      }
+      setEditingTarget(null);
+  };
+
+  const addTargetKey = (type) => {
+      const name = type === 'platform' ? newPlatformName : newBrandName;
+      if (!name) return;
+      const setter = type === 'platform' ? setPlatformTargets : setBrandTargets;
+      setter(prev => ({ ...prev, [settingsActiveRep]: { ...prev[settingsActiveRep], [name]: {} } }));
+      setEditingTarget({ type, key: name, title: name, initialData: {} });
+      if(type === 'platform') setNewPlatformName(''); else setNewBrandName('');
+  };
+
+  const removeTargetKey = (type, key) => {
+      const setter = type === 'platform' ? setPlatformTargets : setBrandTargets;
+      const source = type === 'platform' ? platformTargets : brandTargets;
+      const updated = { ...source[settingsActiveRep] };
+      delete updated[key];
+      setter(prev => ({ ...prev, [settingsActiveRep]: updated }));
+  };
+
+  const handleTrendDrillDown = (type, name) => setTrendFocus({ type, name });
+  const resetTrendFocus = () => setTrendFocus({ type: 'ALL', name: '年度業績趨勢 (1-12月)' });
+  const goToAnalysis = () => setActiveTab('analysis');
+
+  // 3. Auto-reset monitor filter if current filter is not in new list
+  useEffect(() => {
+      if (monitorBrandFilter !== 'ALL' && !monitorBrands.includes(monitorBrandFilter)) {
+          setMonitorBrandFilter('ALL');
+      }
+  }, [monitorBrands, monitorBrandFilter]);
+
+
+  return (
+    <div className="flex min-h-screen bg-[#f3f4f6]">
+      <Sidebar 
+        selectedMonths={selectedMonths} 
+        toggleMonth={toggleMonth} 
+        selectedRep={selectedRep} 
+        setSelectedRep={setSelectedRep} 
+        availableReps={availableReps} 
+        activeTab={activeTab} 
+        setActiveTab={setActiveTab} 
+      />
+      
+      <div className="ml-64 w-full">
+        {activeTab === 'dashboard' && <DashboardContent 
+            selectedRep={selectedRep} selectedMonths={selectedMonths} isApiMode={isApiMode} lastUpdated={lastUpdated} 
+            totalSales={totalSales} totalCost={totalCost} grossMargin={grossMargin} currentTotalTarget={currentTotalTarget} 
+            annualTrendData={annualTrendData} topCustomers={topCustomers} topBrands={topBrands} 
+            specificProducts={specificProducts} allDetectedProducts={allDetectedProducts} productWhitelist={productWhitelist} 
+            monitorBrandFilter={monitorBrandFilter} setMonitorBrandFilter={setMonitorBrandFilter} monitorBrands={monitorBrands}
+            trendFocus={trendFocus} resetTrendFocus={resetTrendFocus} handleTrendDrillDown={handleTrendDrillDown}
+            toggleProductInWhitelist={toggleProductInWhitelist}
+            totalReturns={totalReturns} returnRate={returnRate} 
+            salesGrowth={salesGrowth} salesTrend={salesTrend} marginDiff={marginDiff} marginTrend={marginTrend}
+            goToAnalysis={goToAnalysis}
+        />}
+        {activeTab === 'analysis' && <AnalysisContent 
+            stackedData={stackedData} topBrands={topBrands} topCustomers={topCustomers}
+            brandReturnStats={brandReturnStats} brandMarginStats={brandMarginStats}
+        />}
+        {activeTab === 'settings' && <SettingsContent 
+            apiUrl={apiUrl} setApiUrl={setApiUrl} loading={loading} fetchApiData={fetchApiData} 
+            handleExportConfig={handleExportConfig} handleImportConfig={handleImportConfig} fileInputRef={fileInputRef}
+            settingsActiveRep={settingsActiveRep} availableReps={availableReps} setSettingsActiveRep={setSettingsActiveRep}
+            totalTargets={totalTargets} setTotalTargets={setTotalTargets} platformTargets={platformTargets} brandTargets={brandTargets}
+            openTargetEditor={openTargetEditor} removeTargetKey={removeTargetKey} 
+            newPlatformName={newPlatformName} setNewPlatformName={setNewPlatformName} masterPlatforms={masterPlatforms} 
+            newBrandName={newBrandName} setNewBrandName={setNewBrandName} masterBrands={masterBrands} addTargetKey={addTargetKey}
+            allDetectedProducts={allDetectedProducts} productWhitelist={productWhitelist} toggleProductInWhitelist={toggleProductInWhitelist}
+            settingsBrandFilter={settingsBrandFilter} setSettingsBrandFilter={setSettingsBrandFilter} getTargetSum={getTargetSum}
+        />}
+      </div>
+
+      {editingTarget && (
+          <MonthlyTargetEditor 
+              title={editingTarget.title}
+              initialData={editingTarget.initialData}
+              onSave={saveTarget}
+              onClose={() => setEditingTarget(null)}
+          />
+      )}
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<SalesDashboard />);
+    </script>
+</body>
+</html>
