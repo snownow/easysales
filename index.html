@@ -80,7 +80,6 @@
             );
         };
 
-        // 集中管理所有圖示，避免變數名稱衝突
         const Icons = {
             LayoutDashboard: (props) => <IconWrapper name="layout-dashboard" {...props} />,
             Settings: (props) => <IconWrapper name="settings" {...props} />,
@@ -301,7 +300,7 @@
                         <div className="space-y-1">
                             {availableReps.length > 0 ? availableReps.map(rep => (
                                 <button key={rep} onClick={() => setSelectedRep(rep)} className={`w-full text-left px-4 py-2 rounded flex items-center justify-between ${selectedRep === rep ? 'bg-slate-700 text-white border-l-4 border-orange-500' : 'text-slate-400 hover:text-white hover:bg-slate-700'}`}>
-                                    <span>{rep}</span>
+                                    <span>{rep === 'ALL' ? '全公司 (ALL)' : rep}</span>
                                     {selectedRep === rep && <div className="w-2 h-2 rounded-full bg-green-500"></div>}
                                 </button>
                             )) : <div className="text-slate-500 text-sm px-4">載入中...</div>}
@@ -334,7 +333,7 @@
                 <div className="p-8 space-y-6">
                     <div className="flex justify-between items-end">
                         <div>
-                            <h1 className="text-3xl font-bold text-slate-800">{selectedMonths.join(', ')}月報表 - <span className="text-blue-900">{selectedRep}</span></h1>
+                            <h1 className="text-3xl font-bold text-slate-800">{selectedMonths.join(', ')}月報表 - <span className="text-blue-900">{selectedRep === 'ALL' ? '全公司總覽' : selectedRep}</span></h1>
                             <div className="flex items-center mt-1 space-x-2">
                                 <span className={`px-2 py-0.5 rounded text-xs text-white ${isApiMode ? 'bg-green-500' : 'bg-gray-400'}`}>{isApiMode ? 'Live Data' : 'Mock Data'}</span>
                                 <p className="text-slate-500 text-sm">最後更新: {lastUpdated}</p>
@@ -756,6 +755,7 @@
                     <span className="text-lg font-bold text-slate-800 bg-blue-50 px-3 py-1 rounded">Step 1: 選擇業務</span>
                     <div className="flex flex-wrap gap-2">
                         {availableReps.map(rep => (
+                           rep !== 'ALL' && (
                             <button
                                 key={rep}
                                 onClick={() => setSettingsActiveRep(rep)}
@@ -763,6 +763,7 @@
                             >
                                 {rep}
                             </button>
+                           )
                         ))}
                     </div>
                 </div>
@@ -891,8 +892,8 @@
 // Main component
 function SalesDashboard() {
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [selectedRep, setSelectedRep] = useState('Heidi');
-  const [selectedMonths, setSelectedMonths] = useState([6]); 
+  const [selectedRep, setSelectedRep] = useState('ALL'); // Default to ALL
+  const [selectedMonths, setSelectedMonths] = useState([new Date().getMonth() + 1]); // Default to current month
   
   // Data & Filter State
   const [apiUrl, setApiUrl] = useState(''); 
@@ -1119,8 +1120,10 @@ function SalesDashboard() {
   }, [allDetectedProducts]);
 
   const availableReps = useMemo(() => {
-    const reps = new Set([...DEFAULT_REPS, ...rawData.map(r => r.rep).filter(Boolean)]);
-    return Array.from(reps).sort(); 
+    // Filter out 'ALL' if present in data, just in case, then add 'ALL' at the start
+    const rawReps = new Set([...DEFAULT_REPS, ...rawData.map(r => r.rep).filter(Boolean)]);
+    const sortedReps = Array.from(rawReps).filter(r => r !== 'ALL').sort();
+    return ['ALL', ...sortedReps];
   }, [rawData]);
 
   const filteredData = useMemo(() => {
@@ -1149,7 +1152,28 @@ function SalesDashboard() {
   const returnRate = grossSales > 0 ? ((Math.abs(totalReturns) / grossSales) * 100).toFixed(2) : "0.00";
 
   const grossMargin = totalSales > 0 ? ((totalSales - totalCost) / totalSales * 100).toFixed(1) : 0;
-  const currentTotalTarget = getTargetSum(totalTargets[selectedRep], selectedMonths);
+  
+  // Calculate Current Target (Handle ALL)
+  const currentTotalTarget = useMemo(() => {
+      if (selectedRep === 'ALL') {
+          // Sum targets of all reps (excluding 'ALL' key if exists)
+          let sum = 0;
+          // We use availableReps to know which reps exist, but exclude 'ALL'
+          const actualReps = availableReps.filter(r => r !== 'ALL');
+          
+          actualReps.forEach(rep => {
+             // Use default targets if custom not set, or check totalTargets[rep]
+             // Note: totalTargets only has Cindy/Heidi by default. 
+             // For reps not in totalTargets, we might want a default or 0.
+             // Current logic: totalTargets[rep] might be undefined.
+             const repTargets = totalTargets[rep] || createAnnualTargets(0); // Fallback to 0 if not set
+             sum += getTargetSum(repTargets, selectedMonths);
+          });
+          return sum;
+      }
+      return getTargetSum(totalTargets[selectedRep], selectedMonths);
+  }, [selectedRep, selectedMonths, totalTargets, availableReps]);
+
 
   const annualTrendData = useMemo(() => {
     let repData = selectedRep === 'ALL' ? rawData : rawData.filter(r => r.rep === selectedRep);
@@ -1166,14 +1190,42 @@ function SalesDashboard() {
         const isActive = selectedMonths.includes(m);
         const sales = monthlyStats[m];
         let target = 0;
-        if (trendFocus.type === 'ALL') target = totalTargets[selectedRep]?.[m] || 0;
-        else if (trendFocus.type === 'PLATFORM') target = platformTargets[selectedRep]?.[trendFocus.name]?.[m] || 0;
-        else if (trendFocus.type === 'BRAND') target = brandTargets[selectedRep]?.[trendFocus.name]?.[m] || 0;
+        
+        // Target Calculation Logic
+        if (trendFocus.type === 'ALL') {
+            if (selectedRep === 'ALL') {
+                 const actualReps = availableReps.filter(r => r !== 'ALL');
+                 actualReps.forEach(rep => {
+                     const t = totalTargets[rep] || createAnnualTargets(0);
+                     target += (t[m] || 0);
+                 });
+            } else {
+                target = totalTargets[selectedRep]?.[m] || 0;
+            }
+        } else if (trendFocus.type === 'PLATFORM') {
+             if (selectedRep === 'ALL') {
+                 const actualReps = availableReps.filter(r => r !== 'ALL');
+                 actualReps.forEach(rep => {
+                     target += (platformTargets[rep]?.[trendFocus.name]?.[m] || 0);
+                 });
+            } else {
+                target = platformTargets[selectedRep]?.[trendFocus.name]?.[m] || 0;
+            }
+        } else if (trendFocus.type === 'BRAND') {
+             if (selectedRep === 'ALL') {
+                 const actualReps = availableReps.filter(r => r !== 'ALL');
+                 actualReps.forEach(rep => {
+                     target += (brandTargets[rep]?.[trendFocus.name]?.[m] || 0);
+                 });
+            } else {
+                target = brandTargets[selectedRep]?.[trendFocus.name]?.[m] || 0;
+            }
+        }
 
         data.push({ name: `${m}月`, sales, target, isActive });
     }
     return data;
-  }, [rawData, selectedRep, selectedMonths, totalTargets, platformTargets, brandTargets, trendFocus]);
+  }, [rawData, selectedRep, selectedMonths, totalTargets, platformTargets, brandTargets, trendFocus, availableReps]);
 
   const stackedData = useMemo(() => {
     const platformGroups = {};
@@ -1244,13 +1296,7 @@ function SalesDashboard() {
 
       Object.keys(stats).forEach(brand => {
           const s = stats[brand];
-          // Return Rate = Returns / (Net Sales + Returns) aka Gross Sales
-          const grossSales = s.sales + (s.returns * 2); // Wait, s.sales already includes minus returns? 
-          // Let's use cleaner logic: 
-          // s.sales is Net Sales. 
-          // s.returns is absolute value of returns.
-          // Gross Sales = Net Sales + s.returns.
-          // Return Rate = s.returns / Gross Sales.
+          
           const realGrossSales = s.sales + s.returns; // If s.sales = 90 (100 - 10), returns = 10. Gross = 100.
           
           const rate = realGrossSales > 0 ? (s.returns / realGrossSales * 100).toFixed(1) : 0;
@@ -1296,8 +1342,14 @@ function SalesDashboard() {
     });
 
     return Object.entries(currentStats).map(([name, value]) => {
-          const tObj = platformTargets[selectedRep]?.[name];
-          const target = getTargetSum(tObj, selectedMonths);
+          const tObj = selectedRep === 'ALL' 
+            ? {} // No aggregated targets for platforms yet
+            : platformTargets[selectedRep]?.[name];
+            
+          const target = selectedRep === 'ALL'
+            ? availableReps.filter(r=>r!=='ALL').reduce((acc, r) => acc + getTargetSum(platformTargets[r]?.[name], selectedMonths), 0)
+            : getTargetSum(tObj, selectedMonths);
+
           const sparklineData = trendStats[name].map((v, i) => ({ month: i+1, value: v }));
           
           // MoM Calc
@@ -1307,11 +1359,11 @@ function SalesDashboard() {
           return { 
               name, value, target, 
               achievement: target > 0 ? (value / target * 100).toFixed(0) : null,
-              mom: mom !== null ? mom : null,
+              mom: mom,
               sparkline: sparklineData
           };
       }).sort((b, a) => a.value - b.value); // Full list
-  }, [rawData, platformTargets, selectedRep, selectedMonths]);
+  }, [rawData, platformTargets, selectedRep, selectedMonths, availableReps]);
 
   const topBrands = useMemo(() => {
     const currentStats = {};
@@ -1339,8 +1391,14 @@ function SalesDashboard() {
     });
 
     return Object.entries(currentStats).map(([name, value]) => {
-          const tObj = brandTargets[selectedRep]?.[name];
-          const target = getTargetSum(tObj, selectedMonths);
+          const tObj = selectedRep === 'ALL'
+            ? {}
+            : brandTargets[selectedRep]?.[name];
+            
+          const target = selectedRep === 'ALL'
+            ? availableReps.filter(r=>r!=='ALL').reduce((acc, r) => acc + getTargetSum(brandTargets[r]?.[name], selectedMonths), 0)
+            : getTargetSum(tObj, selectedMonths);
+            
           const sparklineData = trendStats[name].map((v, i) => ({ month: i+1, value: v }));
           
           // MoM Calc
@@ -1350,11 +1408,11 @@ function SalesDashboard() {
           return { 
               name, value, target, 
               achievement: target > 0 ? (value / target * 100).toFixed(0) : null,
-              mom: mom !== null ? mom : null,
+              mom: mom,
               sparkline: sparklineData
           };
       }).sort((b, a) => a.value - b.value);
-  }, [rawData, brandTargets, selectedRep, selectedMonths]);
+  }, [rawData, brandTargets, selectedRep, selectedMonths, availableReps]);
 
   // 2. Calculate Monitor Brands (Dynamic dropdown list)
   const whitelistedSales = useMemo(() => {
